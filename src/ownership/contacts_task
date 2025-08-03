@@ -1,0 +1,10 @@
+Extend the Contact struct to hold a list of phone numbers (Vec<String> or similar).
+Add methods to:
+    Add a phone number to an existing contact.
+    Remove a phone number from a contact.
+Add search methods:
+    Find a contact by phone number.
+    Find all contacts matching an email domain (e.g., all contacts with emails ending in @example.com).
+Improve error handling with new variants in ContactError (e.g., PhoneNumberNotFound, DuplicatePhoneNumber).
+Ensure all methods handle ownership and borrowing correctly without unnecessary clones.
+Optionally, think about how you’d extend your data structures if you added support for tags or groups of contacts.
