@@ -1,25 +1,45 @@
-
+use std::collections::HashSet;
 
 // This version requires lifetimes ('a) in order to tie the references created to the lifetime of the 'parent' data,
 // in this case, the contacts vector.
-fn add_new_contact<'a>(contacts: &'a mut Vec<Contact>, name: &str, email: &str) -> &'a Contact {
-    match contacts.iter().position(|c| c.name == name) {
-        Some(i) => &contacts[i],
-        None => {
-            contacts.push(Contact {
-                name: name.to_string(),
-                email: email.to_string(),
-                phone_numbers: Vec::new()
-            });
-            contacts.last().unwrap()
-        }
+// fn add_new_contact<'a>(contacts: &'a mut Vec<Contact>, name: &str, email: &str) -> &'a Contact {
+//     match contacts.iter().position(|c| c.name == name) {
+//         Some(i) => &contacts[i],
+//         None => {
+//             contacts.push(Contact {
+//                 name: name.to_string(),
+//                 email: email.to_string(),
+//                 phone_numbers: Vec::new(),
+//                 tags: HashSet::new()
+//             });
+//             contacts.last().unwrap()
+//         }
+//     }
+// }
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+enum TagType {
+    Work,
+    Home,
+    Hobbies
+}
+
+impl std::fmt::Display for TagType {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let s = match self {
+            TagType::Work => "Work",
+            TagType::Home => "Home",
+            TagType::Hobbies => "Hobbies",
+        };
+        write!(f, "{}", s)
     }
 }
 
 struct Contact {
     name: String,
     email: String,
-    phone_numbers: Vec<String>
+    phone_numbers: Vec<String>,
+    tags: HashSet<TagType>
 }
 
 impl Contact {
@@ -43,6 +63,22 @@ impl Contact {
         }
     }
 
+    fn add_tag(&mut self, tag: TagType) -> Result<&Contact, ContactBookError> {
+        if self.tags.insert(tag) {
+            Ok(self)
+        } else {
+            Err(ContactBookError::DuplicateTag)
+        }
+    }
+
+    fn remove_tag(&mut self, tag: &TagType) -> Result<&Contact, ContactBookError> {
+        if self.tags.remove(tag) {
+            Ok(self)
+        } else {
+            Err(ContactBookError::TagNotFound)
+        }
+    }
+
     fn find_number_index(&mut self, number: &str) -> Option<usize> {
         self.phone_numbers.iter().position(|n| n.eq(number))
     }
@@ -56,7 +92,10 @@ struct ContactBook {
 enum ContactBookError {
     ContactNotFound,
     DuplicatePhoneNumber,
-    PhoneNumberNotFound
+    PhoneNumberNotFound,
+    DuplicateTag,
+    TagNotFound,
+    InvalidEmailFormat
 }
 
 impl ContactBook {
@@ -84,17 +123,23 @@ impl ContactBook {
             .iter()
             .filter(|c| {
                 c.email
-                    .split("@")
-                    .nth(1)
-                    .map(|d| d.eq_ignore_ascii_case(&domain))
+                    .rsplit_once("@")
+                    .map(|(_, d)| d.eq_ignore_ascii_case(&domain))
                     .unwrap_or(false)
             })
             .collect()
     }
 
-    fn add_contact(&mut self, name: &str, email: &str, phone_numbers: Option<Vec<&str>>) -> &Contact {
+    fn find_all_by_tags(&self, tag: &TagType) -> Vec<&Contact> {
+        self.contacts.iter().filter(|c| c.tags.contains(tag)).collect()
+    }
+
+    fn add_new_contact(&mut self, name: &str, email: &str, phone_numbers: Option<Vec<&str>>, tags: Option<HashSet<TagType>>) -> Result<&Contact, ContactBookError> {
+        if !is_valid_email(email) {
+            return Err(ContactBookError::InvalidEmailFormat)
+        }
         match self.find_contact_index(name) {
-            Some(i) => &self.contacts[i],
+            Some(i) => Ok(&self.contacts[i]),
             None => {
                 self.contacts.push(Contact {
                     name: name.to_string(),
@@ -102,9 +147,10 @@ impl ContactBook {
                     phone_numbers: match phone_numbers {
                         None => Vec::new(),
                         Some(numbers) => numbers.iter().map(|n| n.to_string()).collect()
-                    }
+                    },
+                    tags: tags.unwrap_or_else(|| HashSet::new())
                 });
-                self.contacts.last().unwrap()
+                self.contacts.last().ok_or(ContactBookError::ContactNotFound)
             }
         }
     }
@@ -120,7 +166,10 @@ impl ContactBook {
         match self.find_contact_mut(name) {
             Some(contact) => {
                 if let Some(email) = new_email {
-                    contact.email = email.to_string();
+                    contact.email = match is_valid_email(email) {
+                        true => email.to_string(),
+                        false => Err(ContactBookError::InvalidEmailFormat)?
+                    };
                 }
                 if let Some(new_name) = new_name {
                     contact.name = new_name.to_string();
@@ -134,7 +183,7 @@ impl ContactBook {
     fn add_phone_number(&mut self, name: &str, new_number: &str) -> Result<&Contact, ContactBookError> {
         let contact = self
             .find_contact_mut(name)
-            .ok_or(ContactBookError::ContactNotFound)?; // ? either gives me the OK result or immediately returns the Err from this fn
+            .ok_or(ContactBookError::ContactNotFound)?; // '?' either gives me the OK result or immediately returns the Err from this fn
         contact.add_phone_number(new_number)
     }
 
@@ -145,6 +194,20 @@ impl ContactBook {
         contact.remove_phone_number(number)
     }
 
+    fn add_tag(&mut self, name: &str, tag: TagType) -> Result<&Contact, ContactBookError> {
+        let contact = self
+            .find_contact_mut(name)
+            .ok_or(ContactBookError::ContactNotFound)?;
+        contact.add_tag(tag)
+    }
+
+    fn remove_tag(&mut self, name: &str, tag: &TagType) -> Result<&Contact, ContactBookError> {
+        let contact = self
+            .find_contact_mut(name)
+            .ok_or(ContactBookError::ContactNotFound)?;
+        contact.remove_tag(tag)
+    }
+
     fn find_contact_index(&self, name: &str) -> Option<usize> {
         self.contacts.iter().position(|c| c.name == name)
     }
@@ -152,4 +215,8 @@ impl ContactBook {
     fn find_contact_mut(&mut self, name: &str) -> Option<&mut Contact> {
         self.contacts.iter_mut().find(|c| c.name == name)
     }
+}
+
+fn is_valid_email(email: &str) -> bool {
+    email.contains('@') && email.split('@').nth(1).map_or(false, |d| !d.is_empty())
 }
